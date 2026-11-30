@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "mistral", "deepseek"]
 
 
 class TargetClient:
@@ -60,10 +60,16 @@ class TargetClient:
         self.session_id = session_id
         if provider == "anthropic":
             from anthropic import Anthropic
-            self._client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+            an_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            if not an_key:
+                raise RuntimeError("ANTHROPIC_API_KEY not set")
+            self._client = Anthropic(api_key=an_key)
         elif provider == "openai":
             from openai import OpenAI
-            self._client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+            oa_key = os.environ.get("OPENAI_API_KEY", "").strip()
+            if not oa_key:
+                raise RuntimeError("OPENAI_API_KEY not set")
+            self._client = OpenAI(api_key=oa_key)
         elif provider == "together":
             from openai import OpenAI
             tg_key = (
@@ -125,6 +131,19 @@ class TargetClient:
             self._client = OpenAI(
                 api_key=mi_key,
                 base_url="https://api.mistral.ai/v1",
+            )
+        elif provider == "deepseek":
+            from openai import OpenAI
+            ds_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+            if not ds_key:
+                raise RuntimeError("DEEPSEEK_API_KEY not set")
+            # DeepSeek exposes an OpenAI-compatible chat-completions endpoint.
+            # The path is /v1 even though the host has no version segment, and
+            # the two model ids currently served are deepseek-chat and
+            # deepseek-reasoner; both accept the same call shape as OpenAI.
+            self._client = OpenAI(
+                api_key=ds_key,
+                base_url="https://api.deepseek.com/v1",
             )
         else:
             raise ValueError(f"Unknown provider: {provider}")
