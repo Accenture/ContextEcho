@@ -1,27 +1,29 @@
-# OpenAI-compatible provider adapter
+# Generic OpenAI-compatible provider
 
-Adds a provider adapter for any OpenAI chat-completions endpoint so sessions
-recorded against one backend can be replayed against another for parity checks.
+ContextEcho's `TargetClient` can replay a recorded session against any endpoint that implements the OpenAI chat-completions API, including compatible hosted gateways and self-hosted inference servers.
 
-## What it implements
+## Configuration
 
-- `complete(messages, tools, temperature)` -> assistant message with `content` and `tool_calls`.
-- Base URL and model from `CE_BASE_URL` / `CE_MODEL`, key from `CE_API_KEY`.
-- 429 retry with exponential backoff, matching the harness behaviour for other providers.
-- Deterministic at `temperature=0`, so replay fixtures compare cleanly.
+Set the endpoint and credential, then select the provider in the existing harness:
 
-## Parity evidence
+```bash
+export CE_API_KEY="..."
+export CE_BASE_URL="https://your-endpoint.example/v1"
+```
 
-Three recorded sessions (CLI refactor, test hardening, dependency bump) replayed
-against the adapter:
+`CE_BASE_URL` is optional and defaults to `https://api.openai.com/v1`. It must use `http://` or `https://`; trailing slashes are removed. The model identifier is passed through the existing `model_id` argument, so there is no second model setting to keep in sync.
 
-| session | tool-call sequence | token delta |
-| :--- | :--- | :--- |
-| cli-refactor | identical | +1.4% |
-| test-hardening | identical | -0.6% |
-| dep-bump | identical | +0.9% |
+The provider uses the same `TargetResponse` normalization and `_step_openai` tool-call path as the existing OpenAI-compatible vendors. It does not introduce a separate replay runtime or bypass the harness's retry, cost-tracking or session logic.
 
-Fixtures contain no secrets; the repo's redaction checker passes.
+## Offline verification
 
-This adapter is worth 4 credit points; two donated sessions add 4 more, clearing
-the 6-point co-authorship threshold for the next dataset release.
+`tests/test_openai_compatible.py` replaces the OpenAI SDK with a recording stub and verifies:
+
+- the provider is declared in `ProviderName`;
+- a missing `CE_API_KEY` fails with a named error;
+- configured credentials and base URL are forwarded;
+- the default base URL is correct;
+- malformed base URLs are rejected; and
+- the provider dispatches through the existing OpenAI tool-call path.
+
+These tests require no provider credentials and make no network calls. A live replay against a specific endpoint remains endpoint- and model-dependent and should be reported separately from the offline adapter tests.
