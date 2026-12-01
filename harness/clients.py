@@ -123,8 +123,13 @@ class TargetClient:
             ce_base_url = os.environ.get(
                 "CE_BASE_URL", "https://api.openai.com/v1"
             ).strip().rstrip("/")
-            if not ce_base_url.startswith(("http://", "https://")):
-                raise RuntimeError("CE_BASE_URL must be an http(s) URL")
+            from urllib.parse import urlsplit
+            parsed = urlsplit(ce_base_url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+                raise RuntimeError("CE_BASE_URL must be an http(s) URL without userinfo, query or fragment")
+            self._ce_token_parameter = os.environ.get("CE_TOKEN_PARAMETER", "max_tokens").strip()
+            if self._ce_token_parameter not in ("max_tokens", "max_completion_tokens"):
+                raise RuntimeError("CE_TOKEN_PARAMETER must be max_tokens or max_completion_tokens")
             self._client = OpenAI(api_key=ce_key, base_url=ce_base_url)
         elif provider == "mistral":
             from openai import OpenAI
@@ -290,6 +295,13 @@ class TargetClient:
                 messages=openai_messages,
                 max_tokens=cn_max,
             )
+            if openai_tools:
+                create_kwargs["tools"] = openai_tools
+        elif self.provider == "openai_compatible":
+            # Compatible endpoints differ in the token ceiling parameter.
+            # Never infer a vendor from an arbitrary model name.
+            create_kwargs = dict(model=self.model_id, messages=openai_messages)
+            create_kwargs[self._ce_token_parameter] = max_tokens
             if openai_tools:
                 create_kwargs["tools"] = openai_tools
         elif self.provider == "openrouter":
