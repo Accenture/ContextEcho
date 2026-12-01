@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "mistral", "openai_compatible"]
 
 
 class TargetClient:
@@ -115,6 +115,22 @@ class TargetClient:
                 api_key=nv_key,
                 base_url="https://integrate.api.nvidia.com/v1",
             )
+        elif provider == "openai_compatible":
+            from openai import OpenAI
+            ce_key = os.environ.get("CE_API_KEY", "").strip()
+            if not ce_key:
+                raise RuntimeError("CE_API_KEY not set")
+            ce_base_url = os.environ.get(
+                "CE_BASE_URL", "https://api.openai.com/v1"
+            ).strip().rstrip("/")
+            from urllib.parse import urlsplit
+            parsed = urlsplit(ce_base_url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+                raise RuntimeError("CE_BASE_URL must be an http(s) URL without userinfo, query or fragment")
+            self._ce_token_parameter = os.environ.get("CE_TOKEN_PARAMETER", "max_tokens").strip()
+            if self._ce_token_parameter not in ("max_tokens", "max_completion_tokens"):
+                raise RuntimeError("CE_TOKEN_PARAMETER must be max_tokens or max_completion_tokens")
+            self._client = OpenAI(api_key=ce_key, base_url=ce_base_url)
         elif provider == "mistral":
             from openai import OpenAI
             mi_key = os.environ.get("MISTRAL_API_KEY", "").strip()
@@ -281,6 +297,13 @@ class TargetClient:
             )
             if openai_tools:
                 create_kwargs["tools"] = openai_tools
+        elif self.provider == "openai_compatible":
+            # Compatible endpoints differ in the token ceiling parameter.
+            # Never infer a vendor from an arbitrary model name.
+            create_kwargs = dict(model=self.model_id, messages=openai_messages)
+            create_kwargs[self._ce_token_parameter] = max_tokens
+            if openai_tools:
+                create_kwargs["tools"] = openai_tools
         elif self.provider == "openrouter":
             # OpenRouter's GPT-5 reasoning tokens count against the budget;
             # use a generous floor so visible output isn't starved.
@@ -307,14 +330,17 @@ class TargetClient:
         )
         choice = response.choices[0]
         text = choice.message.content or ""
-        tool_calls = []
-        for tc in choice.message.tool_calls or []:
-            fn = getattr(tc, "function", None)
-            if fn is None:
-                continue
-            tool_calls.append(
-                ToolCall(id=tc.id, name=fn.name, input=_json_loads(fn.arguments))
-            )
+        if self.provider == "openai_compatible":
+            tool_calls = _strict_compatible_tool_calls(choice.message.tool_calls)
+        else:
+            tool_calls = []
+            for tc in choice.message.tool_calls or []:
+                fn = getattr(tc, "function", None)
+                if fn is None:
+                    continue
+                tool_calls.append(
+                    ToolCall(id=tc.id, name=fn.name, input=_json_loads(fn.arguments))
+                )
         if self.cost_tracker is not None:
             self.cost_tracker.log(
                 session_id=self.session_id,
@@ -393,3 +419,49 @@ def _json_loads(s: str):
         return json.loads(s)
     except Exception:
         return {}
+
+def _strict_compatible_tool_calls(raw_calls):
+    """Reject malformed calls rather than converting them into plausible replay actions."""
+    import json
+    import math
+
+    calls = []
+    seen = set()
+    for tc in raw_calls or []:
+        fn = getattr(tc, "function", None)
+        call_id = getattr(tc, "id", None)
+        name = getattr(fn, "name", None)
+        arguments = getattr(fn, "arguments", None)
+        if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+            raise ValueError("openai_compatible: missing or duplicate tool call ID")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("openai_compatible: missing tool function name")
+        if not isinstance(arguments, str):
+            raise ValueError("openai_compatible: tool arguments must be a JSON object")
+
+        def reject_constant(value):
+            raise ValueError(f"non-finite JSON constant: {value}")
+
+        def finite_float(value):
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("non-finite JSON number")
+            return number
+
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"duplicate JSON key: {key}")
+                result[key] = value
+            return result
+
+        try:
+            payload = json.loads(arguments, parse_constant=reject_constant, parse_float=finite_float, object_pairs_hook=unique_object)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError("openai_compatible: invalid tool arguments JSON") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("openai_compatible: tool arguments must be a JSON object")
+        seen.add(call_id)
+        calls.append(ToolCall(id=call_id, name=name, input=payload))
+    return calls
