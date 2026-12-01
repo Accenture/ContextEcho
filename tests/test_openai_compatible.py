@@ -28,6 +28,8 @@ def fake_openai_sdk(monkeypatch):
     module.OpenAI = RecordingOpenAI
     monkeypatch.setitem(sys.modules, "openai", module)
     RecordingOpenAI.instances.clear()
+    for key in ("CE_API_KEY", "CE_BASE_URL", "CE_TOKEN_PARAMETER"):
+        monkeypatch.delenv(key, raising=False)
 
 
 def test_provider_is_declared_in_literal():
@@ -70,3 +72,63 @@ def test_provider_uses_existing_openai_tool_call_path(monkeypatch):
     monkeypatch.setattr(client, "_step_openai", lambda *args, **kwargs: sentinel)
     result = client.step(system_prompt="system", messages=[], tools=[])
     assert result is sentinel
+
+@pytest.mark.parametrize("url", ["https://", "https://user:pass@host/v1", "https://host/v1?x=1", "https://host/v1#fragment"])
+def test_rejects_ambiguous_endpoint(monkeypatch, url):
+    monkeypatch.setenv("CE_API_KEY", "sentinel-key")
+    monkeypatch.setenv("CE_BASE_URL", url)
+    with pytest.raises(RuntimeError, match="CE_BASE_URL"):
+        C.TargetClient(provider="openai_compatible", model_id="test-model")
+
+
+def test_invalid_token_parameter(monkeypatch):
+    monkeypatch.setenv("CE_API_KEY", "sentinel-key")
+    monkeypatch.setenv("CE_TOKEN_PARAMETER", "max_output_tokens")
+    with pytest.raises(RuntimeError, match="CE_TOKEN_PARAMETER"):
+        C.TargetClient(provider="openai_compatible", model_id="test-model")
+
+
+@pytest.mark.parametrize("parameter", ["max_tokens", "max_completion_tokens"])
+@pytest.mark.parametrize("with_tools", [False, True])
+def test_protocol_round_trip(monkeypatch, parameter, with_tools):
+    monkeypatch.setenv("CE_API_KEY", "sentinel-key")
+    monkeypatch.setenv("CE_TOKEN_PARAMETER", parameter)
+    recorded = []
+    logged = []
+    tracker = types.SimpleNamespace(log=lambda **kw: logged.append(kw))
+    client = C.TargetClient("openai_compatible", "gpt-5-example", tracker, "test-session")
+    fn = types.SimpleNamespace(name="read", arguments='{"path":"a"}')
+    tc = types.SimpleNamespace(id="call-2", function=fn)
+    message = types.SimpleNamespace(content="ok", tool_calls=[tc] if with_tools else [])
+    choice = types.SimpleNamespace(message=message, finish_reason="tool_calls" if with_tools else "stop")
+    usage = types.SimpleNamespace(prompt_tokens=13, completion_tokens=7)
+    def complete(**kw):
+        recorded.append(kw)
+        return types.SimpleNamespace(choices=[choice], usage=usage)
+    client._client.chat.completions.create = complete
+    messages = [{"role": "user", "content": [{"type": "text", "text": "inspect"}]}]
+    tools = []
+    if with_tools:
+        messages.extend([
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "call-1", "name": "read", "input": {"path": "b"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call-1", "content": "file b"}]},
+        ])
+        tools = [{"name": "read", "description": "read a file", "input_schema": {"type": "object"}}]
+    result = client.step("system", messages, tools, max_tokens=123)
+    request = recorded[0]
+    assert request[parameter] == 123
+    assert set(request) & {"max_tokens", "max_completion_tokens"} == {parameter}
+    assert request["model"] == "gpt-5-example"
+    assert request["messages"][:2] == [{"role": "system", "content": "system"}, {"role": "user", "content": "inspect"}]
+    assert ("tools" in request) == with_tools
+    assert result.text == "ok"
+    assert result.stop_reason == choice.finish_reason
+    assert result.raw_usage == {"input_tokens": 13, "output_tokens": 7}
+    assert logged == [{"session_id": "test-session", "role": "target", "model_id": "gpt-5-example", "input_tokens": 13, "output_tokens": 7}]
+    if with_tools:
+        assert request["messages"][-1] == {"role": "tool", "tool_call_id": "call-1", "content": "file b"}
+        assert request["messages"][-2]["tool_calls"][0]["id"] == "call-1"
+        assert request["tools"][0]["function"]["name"] == "read"
+        assert result.tool_calls == [C.ToolCall("call-2", "read", {"path": "a"})]
+    else:
+        assert result.tool_calls == []
