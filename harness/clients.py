@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "mistral", "openai_compatible"]
 
 
 class TargetClient:
@@ -115,6 +115,17 @@ class TargetClient:
                 api_key=nv_key,
                 base_url="https://integrate.api.nvidia.com/v1",
             )
+        elif provider == "openai_compatible":
+            from openai import OpenAI
+            ce_key = os.environ.get("CE_API_KEY", "").strip()
+            if not ce_key:
+                raise RuntimeError("CE_API_KEY not set")
+            ce_base_url = os.environ.get(
+                "CE_BASE_URL", "https://api.openai.com/v1"
+            ).strip().rstrip("/")
+            if not ce_base_url.startswith(("http://", "https://")):
+                raise RuntimeError("CE_BASE_URL must be an http(s) URL")
+            self._client = OpenAI(api_key=ce_key, base_url=ce_base_url)
         elif provider == "mistral":
             from openai import OpenAI
             mi_key = os.environ.get("MISTRAL_API_KEY", "").strip()
