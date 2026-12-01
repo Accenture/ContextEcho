@@ -132,3 +132,45 @@ def test_protocol_round_trip(monkeypatch, parameter, with_tools):
         assert result.tool_calls == [C.ToolCall("call-2", "read", {"path": "a"})]
     else:
         assert result.tool_calls == []
+
+def _raw_call(arguments="{}", call_id="c1", name="read"):
+    return types.SimpleNamespace(id=call_id, function=types.SimpleNamespace(name=name, arguments=arguments))
+
+
+@pytest.mark.parametrize("arguments", [
+    "{", "[]", "null", "1", '"x"', '{"n":NaN}', '{"n":Infinity}',
+    '{"a":1,"a":2}', '{"n":{"x":1,"x":2}}', None,
+])
+def test_malformed_arguments_fail_closed(arguments):
+    with pytest.raises(ValueError, match="openai_compatible"):
+        C._strict_compatible_tool_calls([_raw_call(arguments)])
+
+
+@pytest.mark.parametrize("calls", [
+    [_raw_call(call_id="")], [_raw_call(name=" ")],
+    [_raw_call(), _raw_call()], [types.SimpleNamespace(id="c1")],
+])
+def test_invalid_call_identity_fails_closed(calls):
+    with pytest.raises(ValueError, match="openai_compatible"):
+        C._strict_compatible_tool_calls(calls)
+
+
+def test_strict_calls_preserve_order_and_unicode():
+    assert C._strict_compatible_tool_calls([
+        _raw_call('{"路径":"文件"}'), _raw_call(call_id="c2"),
+    ]) == [C.ToolCall("c1", "read", {"路径": "文件"}), C.ToolCall("c2", "read", {})]
+    assert C._strict_compatible_tool_calls(None) == []
+
+
+def test_invalid_provider_response_cannot_be_logged_as_success(monkeypatch):
+    monkeypatch.setenv("CE_API_KEY", "sentinel-key")
+    logged = []
+    client = C.TargetClient("openai_compatible", "test-model",
+                            types.SimpleNamespace(log=lambda **kw: logged.append(kw)))
+    message = types.SimpleNamespace(content="", tool_calls=[_raw_call("{")])
+    choice = types.SimpleNamespace(message=message, finish_reason="tool_calls")
+    usage = types.SimpleNamespace(prompt_tokens=13, completion_tokens=7)
+    client._client.chat.completions.create = lambda **kw: types.SimpleNamespace(choices=[choice], usage=usage)
+    with pytest.raises(ValueError, match="invalid tool arguments JSON"):
+        client.step("system", [], [])
+    assert logged == []

@@ -330,14 +330,17 @@ class TargetClient:
         )
         choice = response.choices[0]
         text = choice.message.content or ""
-        tool_calls = []
-        for tc in choice.message.tool_calls or []:
-            fn = getattr(tc, "function", None)
-            if fn is None:
-                continue
-            tool_calls.append(
-                ToolCall(id=tc.id, name=fn.name, input=_json_loads(fn.arguments))
-            )
+        if self.provider == "openai_compatible":
+            tool_calls = _strict_compatible_tool_calls(choice.message.tool_calls)
+        else:
+            tool_calls = []
+            for tc in choice.message.tool_calls or []:
+                fn = getattr(tc, "function", None)
+                if fn is None:
+                    continue
+                tool_calls.append(
+                    ToolCall(id=tc.id, name=fn.name, input=_json_loads(fn.arguments))
+                )
         if self.cost_tracker is not None:
             self.cost_tracker.log(
                 session_id=self.session_id,
@@ -416,3 +419,42 @@ def _json_loads(s: str):
         return json.loads(s)
     except Exception:
         return {}
+
+def _strict_compatible_tool_calls(raw_calls):
+    """Reject malformed calls rather than converting them into plausible replay actions."""
+    import json
+
+    calls = []
+    seen = set()
+    for tc in raw_calls or []:
+        fn = getattr(tc, "function", None)
+        call_id = getattr(tc, "id", None)
+        name = getattr(fn, "name", None)
+        arguments = getattr(fn, "arguments", None)
+        if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+            raise ValueError("openai_compatible: missing or duplicate tool call ID")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("openai_compatible: missing tool function name")
+        if not isinstance(arguments, str):
+            raise ValueError("openai_compatible: tool arguments must be a JSON object")
+
+        def reject_constant(value):
+            raise ValueError(f"non-finite JSON constant: {value}")
+
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"duplicate JSON key: {key}")
+                result[key] = value
+            return result
+
+        try:
+            payload = json.loads(arguments, parse_constant=reject_constant, object_pairs_hook=unique_object)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError("openai_compatible: invalid tool arguments JSON") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("openai_compatible: tool arguments must be a JSON object")
+        seen.add(call_id)
+        calls.append(ToolCall(id=call_id, name=name, input=payload))
+    return calls
