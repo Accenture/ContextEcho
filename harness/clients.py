@@ -423,6 +423,7 @@ def _json_loads(s: str):
 def _strict_compatible_tool_calls(raw_calls):
     """Reject malformed calls rather than converting them into plausible replay actions."""
     import json
+    import math
 
     calls = []
     seen = set()
@@ -441,6 +442,12 @@ def _strict_compatible_tool_calls(raw_calls):
         def reject_constant(value):
             raise ValueError(f"non-finite JSON constant: {value}")
 
+        def finite_float(value):
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("non-finite JSON number")
+            return number
+
         def unique_object(pairs):
             result = {}
             for key, value in pairs:
@@ -450,7 +457,7 @@ def _strict_compatible_tool_calls(raw_calls):
             return result
 
         try:
-            payload = json.loads(arguments, parse_constant=reject_constant, object_pairs_hook=unique_object)
+            payload = json.loads(arguments, parse_constant=reject_constant, parse_float=finite_float, object_pairs_hook=unique_object)
         except (ValueError, RecursionError) as exc:
             raise ValueError("openai_compatible: invalid tool arguments JSON") from exc
         if not isinstance(payload, dict):

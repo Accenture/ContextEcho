@@ -174,3 +174,21 @@ def test_invalid_provider_response_cannot_be_logged_as_success(monkeypatch):
     with pytest.raises(ValueError, match="invalid tool arguments JSON"):
         client.step("system", [], [])
     assert logged == []
+
+
+@pytest.mark.parametrize("template", ['{{"x":{}}}', '{{"x":[{{"n":{}}}]}}'])
+def test_exponent_overflow_is_rejected(template):
+    for exponent in range(309, 1000):
+        for sign in ("", "-"):
+            with pytest.raises(ValueError, match="invalid tool arguments JSON"):
+                C._strict_compatible_tool_calls([
+                    _raw_call(template.format(f"{sign}1e{exponent}"))
+                ])
+
+
+def test_finite_exponents_are_preserved():
+    for exponent in range(-308, 309):
+        for sign in ("", "-"):
+            number = f"{sign}1e{exponent}"
+            result = C._strict_compatible_tool_calls([_raw_call('{"x":' + number + '}')])
+            assert result[0].input["x"] == float(number)

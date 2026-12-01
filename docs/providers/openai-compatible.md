@@ -36,7 +36,8 @@ These tests require no provider credentials and make no network calls. A live re
 ### Replay integrity
 
 The generic adapter rejects malformed JSON, non-object tool arguments, duplicate
-JSON keys, non-standard JSON constants, and missing or duplicate tool-call IDs.
+JSON keys, non-standard JSON constants, overflowing JSON exponents (including nested values),
+and missing or duplicate tool-call IDs.
 These are protocol errors, not empty argument objects or successful replay actions.
 The stricter normalization is limited to the generic adapter; existing provider
 behavior is unchanged. Offline regression tests exercise both the parser and the
