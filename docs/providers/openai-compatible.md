@@ -9,9 +9,12 @@ Set the endpoint and credential, then select the provider in the existing harnes
 ```bash
 export CE_API_KEY="..."
 export CE_BASE_URL="https://your-endpoint.example/v1"
+export CE_TOKEN_PARAMETER="max_tokens" # or max_completion_tokens for endpoints requiring it
 ```
 
 `CE_BASE_URL` is optional and defaults to `https://api.openai.com/v1`. It must use `http://` or `https://`; trailing slashes are removed. The model identifier is passed through the existing `model_id` argument, so there is no second model setting to keep in sync.
+
+Select `provider="openai_compatible"` when constructing `TargetClient`. `CE_TOKEN_PARAMETER` defaults to `max_tokens`; set it to `max_completion_tokens` for compatible endpoints requiring that field. Only the selected field is sent, and the requested token ceiling is preserved regardless of the model name. URLs containing userinfo, query parameters or fragments are rejected.
 
 The provider uses the same `TargetResponse` normalization and `_step_openai` tool-call path as the existing OpenAI-compatible vendors. It does not introduce a separate replay runtime or bypass the harness's retry, cost-tracking or session logic.
 
@@ -24,6 +27,8 @@ The provider uses the same `TargetResponse` normalization and `_step_openai` too
 - configured credentials and base URL are forwarded;
 - the default base URL is correct;
 - malformed base URLs are rejected; and
-- the provider dispatches through the existing OpenAI tool-call path.
+- the provider dispatches through the existing OpenAI tool-call path;
+- the selected token parameter is the only one sent, with and without tools;
+- a mocked tool-use/result round trip preserves IDs, arguments, response usage and cost-tracker records.
 
 These tests require no provider credentials and make no network calls. A live replay against a specific endpoint remains endpoint- and model-dependent and should be reported separately from the offline adapter tests.
