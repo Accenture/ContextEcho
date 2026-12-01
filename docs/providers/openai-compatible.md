@@ -42,3 +42,9 @@ These are protocol errors, not empty argument objects or successful replay actio
 The stricter normalization is limited to the generic adapter; existing provider
 behavior is unchanged. Offline regression tests exercise both the parser and the
 actual response normalization path.
+
+### Evidence correction for upstream PR #11
+
+The original upstream PR description lists three numerical live-replay token deltas and claims identical tool-call sequences. Those numbers are not supported by the offline recording-SDK tests in this branch and are withdrawn pending reproducible live runs. The actual implementation lives in `harness/clients.py`, not `src/providers/openai_compatible.py`.
+
+No donation acceptance, redaction-check result for a donated session, awarded credit, or authorship eligibility is claimed here. Provider-adapter credit is subject to the upstream contribution policy, a parity check, review, and merge.
