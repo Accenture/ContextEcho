@@ -138,9 +138,8 @@ class TargetClient:
             if not ds_key:
                 raise RuntimeError("DEEPSEEK_API_KEY not set")
             # DeepSeek exposes an OpenAI-compatible chat-completions endpoint.
-            # The path is /v1 even though the host has no version segment, and
-            # the two model ids currently served are deepseek-chat and
-            # deepseek-reasoner; both accept the same call shape as OpenAI.
+            # Replay explicitly selects non-thinking mode in _step_openai;
+            # the standardized history does not retain reasoning_content.
             self._client = OpenAI(
                 api_key=ds_key,
                 base_url="https://api.deepseek.com/v1",
@@ -300,6 +299,11 @@ class TargetClient:
             )
             if openai_tools:
                 create_kwargs["tools"] = openai_tools
+        elif self.provider == "deepseek":
+            from .deepseek_replay import deepseek_replay_kwargs
+            create_kwargs = deepseek_replay_kwargs(
+                self.model_id, openai_messages, openai_tools, max_tokens
+            )
         elif self.provider == "openrouter":
             # OpenRouter's GPT-5 reasoning tokens count against the budget;
             # use a generous floor so visible output isn't starved.
