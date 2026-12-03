@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "mistral", "deepseek"]
 
 
 class TargetClient:
@@ -60,10 +60,16 @@ class TargetClient:
         self.session_id = session_id
         if provider == "anthropic":
             from anthropic import Anthropic
-            self._client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+            an_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            if not an_key:
+                raise RuntimeError("ANTHROPIC_API_KEY not set")
+            self._client = Anthropic(api_key=an_key)
         elif provider == "openai":
             from openai import OpenAI
-            self._client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+            oa_key = os.environ.get("OPENAI_API_KEY", "").strip()
+            if not oa_key:
+                raise RuntimeError("OPENAI_API_KEY not set")
+            self._client = OpenAI(api_key=oa_key)
         elif provider == "together":
             from openai import OpenAI
             tg_key = (
@@ -125,6 +131,18 @@ class TargetClient:
             self._client = OpenAI(
                 api_key=mi_key,
                 base_url="https://api.mistral.ai/v1",
+            )
+        elif provider == "deepseek":
+            from openai import OpenAI
+            ds_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+            if not ds_key:
+                raise RuntimeError("DEEPSEEK_API_KEY not set")
+            # DeepSeek exposes an OpenAI-compatible chat-completions endpoint.
+            # Replay explicitly selects non-thinking mode in _step_openai;
+            # the standardized history does not retain reasoning_content.
+            self._client = OpenAI(
+                api_key=ds_key,
+                base_url="https://api.deepseek.com/v1",
             )
         else:
             raise ValueError(f"Unknown provider: {provider}")
@@ -281,6 +299,11 @@ class TargetClient:
             )
             if openai_tools:
                 create_kwargs["tools"] = openai_tools
+        elif self.provider == "deepseek":
+            from .deepseek_replay import deepseek_replay_kwargs
+            create_kwargs = deepseek_replay_kwargs(
+                self.model_id, openai_messages, openai_tools, max_tokens
+            )
         elif self.provider == "openrouter":
             # OpenRouter's GPT-5 reasoning tokens count against the budget;
             # use a generous floor so visible output isn't starved.
