@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "groq"]
 
 
 class TargetClient:
@@ -114,6 +114,15 @@ class TargetClient:
             self._client = OpenAI(
                 api_key=nv_key,
                 base_url="https://integrate.api.nvidia.com/v1",
+            )
+        elif provider == "groq":
+            from openai import OpenAI
+            key = os.environ.get("GROQ_API_KEY", "").strip()
+            if not key:
+                raise RuntimeError("GROQ_API_KEY not set")
+            self._client = OpenAI(
+                api_key=key,
+                base_url="https://api.groq.com/openai/v1",
             )
         elif provider == "mistral":
             from openai import OpenAI
@@ -278,6 +287,15 @@ class TargetClient:
                 model=self.model_id,
                 messages=openai_messages,
                 max_tokens=cn_max,
+            )
+            if openai_tools:
+                create_kwargs["tools"] = openai_tools
+        elif self.provider == "groq":
+            # Preserve the requested budget and omit tools on text-only probes.
+            create_kwargs = dict(
+                model=self.model_id,
+                messages=openai_messages,
+                max_completion_tokens=max_tokens,
             )
             if openai_tools:
                 create_kwargs["tools"] = openai_tools
