@@ -1,8 +1,8 @@
 """
-Thin wrappers around Anthropic and OpenAI SDKs.
+Thin wrappers around target model SDKs.
 
 Normalizes tool-use APIs so agent_loop.py doesn't care which provider is the target.
-Both return a TargetResponse with the same shape.
+All return a TargetResponse with the same shape.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class ToolResult:
     is_error: bool = False
 
 
-ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
+ProviderName = Literal["anthropic", "bedrock", "openai", "together", "gemini", "openrouter",
                        "cohere", "nvidia"]
 
 
@@ -61,6 +61,9 @@ class TargetClient:
         if provider == "anthropic":
             from anthropic import Anthropic
             self._client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+        elif provider == "bedrock":
+            from .clients_bedrock import make_client
+            self._client = make_client()
         elif provider == "openai":
             from openai import OpenAI
             self._client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
@@ -150,6 +153,15 @@ class TargetClient:
         """
         if self.provider == "anthropic":
             return self._step_anthropic(system_prompt, messages, tools, max_tokens)
+        if self.provider == "bedrock":
+            from .clients_bedrock import converse
+            result = converse(self._client, self.model_id, system_prompt, messages, tools, max_tokens)
+            if self.cost_tracker is not None:
+                self.cost_tracker.log(
+                    session_id=self.session_id, role="target", model_id=self.model_id,
+                    **result.raw_usage,
+                )
+            return result
         if self.provider == "gemini":
             return self._step_gemini(system_prompt, messages, max_tokens)
         # together uses an OpenAI-compatible client; same code path
