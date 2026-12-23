@@ -289,3 +289,30 @@ sustained rate limits, reduce `--concurrency` (default 4).
 git commit. Each per-cell JSON's `provenance` field records the
 harness commit it was produced at; plots use that data. Re-collecting
 cells against newer model snapshots will produce different numbers.
+
+### Optional native target APIs (DashScope and watsonx.ai)
+
+The session-validation harness accepts `--provider dashscope` and
+`--provider watsonx` as additional target paths. Set the corresponding
+variables in your local environment (see `.env.example`). DashScope uses its
+native text-generation API; select a supported text-only Qwen model rather than
+a multimodal model. Watsonx uses the native text-chat API, an IBM Cloud IAM
+API key and exactly one project or deployment space ID. The bearer token is
+refreshed before expiry. Select a model available in your workspace that
+supports the requested tool calling and context length.
+
+Both targets support the harness's standard text and function-call messages,
+including tool results and normalized token usage. They intentionally do not
+expose provider-specific reasoning fields. Run the credential-free offline
+parity tests with:
+
+```bash
+python -m unittest discover -s tests -p test_native_provider_parity.py -v
+```
+
+The parity tests use synthetic documented wire-format responses and exercise
+`TargetClient.step`; no live endpoint equivalence, inference results, prices,
+or benchmark scores are asserted. Real validation still requires a provider
+account, a compatible model and a consented input session. See the
+[DashScope native reference](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-dashscope)
+and [IBM native chat API](https://cloud.ibm.com/docs/apis/watsonx-ai).
