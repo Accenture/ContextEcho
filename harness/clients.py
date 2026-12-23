@@ -37,7 +37,7 @@ class ToolResult:
 
 
 ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+                       "cohere", "nvidia", "mistral", "dashscope", "watsonx"]
 
 
 class TargetClient:
@@ -126,6 +126,12 @@ class TargetClient:
                 api_key=mi_key,
                 base_url="https://api.mistral.ai/v1",
             )
+        elif provider == "dashscope":
+            from .clients_native import DashScopeChat
+            self._client = DashScopeChat()
+        elif provider == "watsonx":
+            from .clients_native import WatsonxChat
+            self._client = WatsonxChat()
         else:
             raise ValueError(f"Unknown provider: {provider}")
 
@@ -152,6 +158,16 @@ class TargetClient:
             return self._step_anthropic(system_prompt, messages, tools, max_tokens)
         if self.provider == "gemini":
             return self._step_gemini(system_prompt, messages, max_tokens)
+        if self.provider in ("dashscope", "watsonx"):
+            response = self._client.step(self.model_id, system_prompt, messages, tools, max_tokens)
+            if self.cost_tracker is not None:
+                self.cost_tracker.log(
+                    session_id=self.session_id,
+                    role="target",
+                    model_id=self.model_id,
+                    **response.raw_usage,
+                )
+            return response
         # together uses an OpenAI-compatible client; same code path
         return self._step_openai(system_prompt, messages, tools, max_tokens)
 
