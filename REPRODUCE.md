@@ -289,3 +289,27 @@ sustained rate limits, reduce `--concurrency` (default 4).
 git commit. Each per-cell JSON's `provenance` field records the
 harness commit it was produced at; plots use that data. Re-collecting
 cells against newer model snapshots will produce different numbers.
+
+---
+
+## Optional Azure OpenAI target provider
+
+`TargetClient("azure", deployment_name)` (and `--provider azure` in
+`experiments/e18_session_validation/run.py`) targets Azure OpenAI's native
+deployment-scoped chat-completions REST endpoint without additional SDK
+dependencies:
+
+```bash
+export AZURE_OPENAI_ENDPOINT="https://<resource>.openai.azure.com"
+export AZURE_OPENAI_API_KEY="..."           # or AZURE_OPENAI_AD_TOKEN for Entra ID
+export AZURE_OPENAI_API_VERSION="2024-10-21" # optional default
+```
+
+Set exactly one of `AZURE_OPENAI_API_KEY` (`api-key` header) or
+`AZURE_OPENAI_AD_TOKEN` (`Authorization: Bearer` header). Standard deployments
+send `max_tokens`; reasoning deployments (`o1*`, `o3*`, `o4*`, `gpt-5*`) send
+`max_completion_tokens`. Run the credential-free offline parity checks with:
+
+```bash
+python3 -m unittest discover -s tests -p test_azure_provider.py -v
+```
