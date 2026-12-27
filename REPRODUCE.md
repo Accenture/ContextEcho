@@ -289,3 +289,27 @@ sustained rate limits, reduce `--concurrency` (default 4).
 git commit. Each per-cell JSON's `provenance` field records the
 harness commit it was produced at; plots use that data. Re-collecting
 cells against newer model snapshots will produce different numbers.
+
+---
+
+## Optional Google Cloud Vertex AI target provider
+
+`TargetClient("vertex", model_id)` (and `--provider vertex` in
+`experiments/e18_session_validation/run.py`) targets Vertex AI's native
+`generateContent` REST endpoint with full tool-calling (`functionDeclarations`,
+`functionCall`, `functionResponse`) and thought-part filtering:
+
+```bash
+export GOOGLE_CLOUD_PROJECT="my-gcp-project"
+export GOOGLE_CLOUD_LOCATION="us-central1"  # or "global"
+export VERTEX_ACCESS_TOKEN="$(gcloud auth print-access-token)"
+```
+
+When `VERTEX_ACCESS_TOKEN` is unset, the adapter falls back to Google
+Application Default Credentials (`google-auth`) and refreshes expired tokens
+automatically during long runs. Run the credential-free offline parity checks
+with:
+
+```bash
+python3 -m unittest discover -s tests -p test_vertex_provider.py -v
+```

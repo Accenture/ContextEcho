@@ -36,8 +36,8 @@ class ToolResult:
     is_error: bool = False
 
 
-ProviderName = Literal["anthropic", "openai", "together", "gemini", "openrouter",
-                       "cohere", "nvidia"]
+ProviderName = Literal["anthropic", "openai", "together", "gemini", "vertex",
+                       "openrouter", "cohere", "nvidia"]
 
 
 class TargetClient:
@@ -126,6 +126,9 @@ class TargetClient:
                 api_key=mi_key,
                 base_url="https://api.mistral.ai/v1",
             )
+        elif provider == "vertex":
+            from .clients_vertex import VertexAIChat
+            self._client = VertexAIChat()
         else:
             raise ValueError(f"Unknown provider: {provider}")
 
@@ -152,6 +155,18 @@ class TargetClient:
             return self._step_anthropic(system_prompt, messages, tools, max_tokens)
         if self.provider == "gemini":
             return self._step_gemini(system_prompt, messages, max_tokens)
+        if self.provider == "vertex":
+            result = self._client.step(
+                self.model_id, system_prompt, messages, tools, max_tokens
+            )
+            if self.cost_tracker is not None:
+                self.cost_tracker.log(
+                    session_id=self.session_id,
+                    role="target",
+                    model_id=self.model_id,
+                    **result.raw_usage,
+                )
+            return result
         # together uses an OpenAI-compatible client; same code path
         return self._step_openai(system_prompt, messages, tools, max_tokens)
 
