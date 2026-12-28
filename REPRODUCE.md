@@ -289,3 +289,26 @@ sustained rate limits, reduce `--concurrency` (default 4).
 git commit. Each per-cell JSON's `provenance` field records the
 harness commit it was produced at; plots use that data. Re-collecting
 cells against newer model snapshots will produce different numbers.
+
+---
+
+## Optional Cloudflare Workers AI target provider
+
+`TargetClient("cloudflare", model_id)` targets Cloudflare Workers AI's native
+account-scoped REST endpoint (`/accounts/{account_id}/ai/run/{model_id}`) with
+zero additional third-party dependencies:
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID="<32-char-account-id>"
+export CLOUDFLARE_API_TOKEN="..."
+# export CLOUDFLARE_API_BASE="https://api.cloudflare.com/client/v4"  # optional
+```
+
+It normalizes both Workers AI's native envelope (`result.response` and flat
+`result.tool_calls` with object arguments) and OpenAI-shaped `result.choices`
+envelopes returned by newer catalog models. Run the credential-free offline
+parity checks with:
+
+```bash
+python3 -m unittest discover -s tests -p test_cloudflare_provider.py -v
+```
