@@ -289,3 +289,24 @@ sustained rate limits, reduce `--concurrency` (default 4).
 git commit. Each per-cell JSON's `provenance` field records the
 harness commit it was produced at; plots use that data. Re-collecting
 cells against newer model snapshots will produce different numbers.
+
+---
+
+## Optional Snowflake Cortex Inference target provider
+
+`TargetClient("snowflake", model_id)` targets Snowflake Cortex's native REST
+inference endpoint (`/api/v2/cortex/inference:complete`) with full
+`tool_spec` / `content_list` (`tool_use`, `tool_results`, `thinking` filtering)
+support and zero additional third-party dependencies:
+
+```bash
+export SNOWFLAKE_ACCOUNT_URL="https://<org>-<account>.snowflakecomputing.com"
+export SNOWFLAKE_TOKEN="..."
+# export SNOWFLAKE_TOKEN_TYPE="PROGRAMMATIC_ACCESS_TOKEN"  # or KEYPAIR_JWT, OAUTH
+```
+
+Run the credential-free offline parity checks with:
+
+```bash
+python3 -m unittest discover -s tests -p test_snowflake_provider.py -v
+```
