@@ -247,6 +247,10 @@ python3 experiments/e18_session_validation/run.py \
 make session-validation-summary LABEL=donor04
 ```
 
+To see how close the 30 quick cells come to the full grid on the released
+runs (no API calls), run
+`python3 analysis/compare_quick_vs_full.py --results results`.
+
 Accept a donated session for v2 if the file passes verification, the quick
 validation has parsed judge scores for all 30 cells, both arms are present
 across positions, and the trajectory is interpretable. A weak/null drift gap
